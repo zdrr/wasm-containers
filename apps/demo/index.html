@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>wasm-containers</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <header>
+      <h1>wasm-containers</h1>
+      <p id="status" role="status">Booting…</p>
+    </header>
+    <nav id="examples" aria-label="Examples"></nav>
+    <main>
+      <div id="log" role="log" tabindex="0" aria-label="Output"></div>
+      <form id="prompt">
+        <label for="line" id="mode">$</label>
+        <input id="line" autocomplete="off" autocapitalize="off" spellcheck="false" disabled />
+        <button type="button" id="eof" hidden>End input</button>
+        <button type="button" id="stop" hidden>Stop</button>
+      </form>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

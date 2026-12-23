@@ -1,0 +1,20 @@
+[workspace]
+resolver = "3"
+members = ["crates/kernel", "crates/kernel-wasm", "guests"]
+# `cargo test` / `cargo clippy` with no flags cover the host-testable kernel only.
+default-members = ["crates/kernel"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.lints.clippy]
+all = "warn"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

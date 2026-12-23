@@ -1,0 +1,8 @@
+target/
+node_modules/
+dist/
+test-results/
+playwright-report/
+# Built by `npm run build:wasm`
+packages/container/wasm/
+apps/demo/public/bin/

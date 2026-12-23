@@ -1,0 +1,22 @@
+{
+  "name": "wasm-containers",
+  "private": true,
+  "type": "module",
+  "workspaces": ["packages/*", "apps/*"],
+  "engines": { "node": ">=22.12" },
+  "scripts": {
+    "build:wasm": "node scripts/build-wasm.mjs",
+    "dev": "npm run build:wasm && npm run dev -w demo",
+    "build": "npm run build:wasm && npm run build -w demo",
+    "preview": "npm run preview -w demo",
+    "typecheck": "tsc --noEmit",
+    "test": "cargo test && npm run typecheck && npm run test:browser",
+    "test:browser": "npm run build && playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "@types/node": "^22.0.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5"
+  }
+}

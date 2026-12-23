@@ -1,0 +1,15 @@
+[package]
+name = "kernel-wasm"
+description = "C ABI around the kernel crate, built for wasm32-unknown-unknown."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+kernel = { path = "../kernel" }
+
+[lints]
+workspace = true
