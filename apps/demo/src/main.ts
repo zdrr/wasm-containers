@@ -33,11 +33,12 @@ function print(text: string, kind = "stdout") {
   if (follow) log.scrollTop = log.scrollHeight;
 }
 
-function setRunning(next: typeof running) {
-  running = next;
-  stop.hidden = eof.hidden = !next;
-  mode.textContent = next ? "stdin" : "$";
-  for (const button of examples.children) (button as HTMLButtonElement).disabled = Boolean(next);
+function setRunning(next: typeof running | "starting") {
+  running = next === "starting" ? undefined : next;
+  line.disabled = next === "starting";
+  stop.hidden = eof.hidden = !running;
+  mode.textContent = running ? "stdin" : "$";
+  for (const button of examples.children) (button as HTMLButtonElement).disabled = next !== undefined;
   line.focus();
 }
 
@@ -49,6 +50,7 @@ async function show(stream: ReadableStream<Uint8Array>, kind: string) {
 async function run(container: Container, command: string) {
   const [name = "", ...args] = command.trim().split(/\s+/);
   if (!name) return;
+  setRunning("starting");
   print(`$ ${command}\n`, "command");
   try {
     const process = await container.spawn(name.startsWith("/") ? name : `/bin/${name}`, args, { stdin: "pipe" });
@@ -85,6 +87,7 @@ try {
   );
   $("prompt").onsubmit = (event) => {
     event.preventDefault();
+    if (line.disabled) return;
     const text = line.value;
     line.value = "";
     if (!running) return void run(container, text);

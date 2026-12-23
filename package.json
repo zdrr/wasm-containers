@@ -5,6 +5,7 @@
   "workspaces": ["packages/*", "apps/*"],
   "engines": { "node": ">=22.12" },
   "scripts": {
+    "start": "npm run build && npm run preview",
     "build:wasm": "node scripts/build-wasm.mjs",
     "dev": "npm run build:wasm && npm run dev -w demo",
     "build": "npm run build:wasm && npm run build -w demo",

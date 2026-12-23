@@ -14,9 +14,9 @@ Unmodified `wasm32-wasip1` Rust programs run in a container with their own files
 | `../` and wild pointers go nowhere | `hostile WASI calls are refused` |
 | An infinite loop can be killed while the page stays responsive | `an infinite loop can be killed …` |
 
-There are 20 Rust tests and 21 browser tests, all passing in Chromium 159 on Linux.
+All 20 Rust tests and 22 browser tests passed on Windows with Rust 1.97.1 installed through rustup and headless Chromium 153. The original 21 browser tests also passed in Chromium 159 on Linux.
 
-**Not tested:** Firefox, Safari, any phone, and installing the toolchain through rustup. The build was made with Ubuntu's `rustc` 1.97.1 because the build machine couldn't reach rustup's servers. If the pinned toolchain gives you trouble, look there first.
+Firefox, Safari and phones remain untested.
 
 ## How it fits together
 

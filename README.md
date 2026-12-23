@@ -18,9 +18,13 @@ await p.exit; //          0
 You need [rustup](https://rustup.rs) and Node 22.12 or newer. `rust-toolchain.toml` makes rustup install the right compiler and WASM targets.
 
 ```sh
-npm install
-npm run dev                       # builds the WASM, then serves the demo
+npm ci
+npm start                         # builds and serves the demo at http://localhost:4173
 ```
+
+Open [the demo](http://localhost:4173) and click **Hello world**. The terminal should print `hello world`. Stop the server with Ctrl+C.
+
+For development, use `npm run dev` for live reload (normally at `http://localhost:5173`). Both Vite servers send the isolation headers below. The built preview also sets a Content Security Policy.
 
 Tests:
 
@@ -41,7 +45,7 @@ Write the bytes into the container with `boot({ files })` or `writeFile`, then `
 
 ## Hosting
 
-The page must be cross-origin isolated, so your server has to send these headers:
+To host the built demo elsewhere, serve `apps/demo/dist` over HTTPS or localhost. Send these headers on the page and Worker scripts:
 
 ```
 Cross-Origin-Opener-Policy: same-origin

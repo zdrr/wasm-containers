@@ -48,11 +48,20 @@ const api: { [M in Method]: (...params: Parameters<KernelApi[M]>) => ReturnType<
 
   spawn({ path, args, env, stdin }) {
     const program = kernel.readFile(path);
+    const channel = new SharedArrayBuffer(CHANNEL_LEN);
     const pid = kernel.spawn([path, ...args].join(" "));
     if (!stdin) kernel.hostClose(pid, 0);
 
-    const channel = new SharedArrayBuffer(CHANNEL_LEN);
-    const worker = new Worker(new URL("./process.worker.ts", import.meta.url), { type: "module" });
+    let worker: Worker | undefined;
+    try {
+      worker = new Worker(new URL("./process.worker.ts", import.meta.url), { type: "module" });
+      worker.postMessage({ channel, program, args: [path, ...args], env } satisfies ProcessInit, [program.buffer]);
+    } catch (error) {
+      worker?.terminate();
+      kernel.exit(pid);
+      discardOutput(pid);
+      throw error;
+    }
     const process: Process = {
       worker,
       state: new Int32Array(channel, 0, 1),
@@ -60,10 +69,11 @@ const api: { [M in Method]: (...params: Parameters<KernelApi[M]>) => ReturnType<
       exited: Promise.withResolvers(),
     };
     processes.set(pid, process);
-    exits.set(pid, process.exited.promise);
 
     const started = Promise.withResolvers<number>();
     const refuse = (message: string) => {
+      if (!processes.has(pid)) return;
+      if (!exits.has(pid)) discardOutput(pid);
       started.reject(new KernelError("ENOEXEC", `${path}: ${message}`));
       finish(pid, EXIT_NOT_STARTED);
     };
@@ -76,6 +86,7 @@ const api: { [M in Method]: (...params: Parameters<KernelApi[M]>) => ReturnType<
           if (kernel.syscall(pid, process.message)) reply(process);
           return settle();
         case "ready":
+          exits.set(pid, process.exited.promise);
           return started.resolve(pid);
         case "refused":
           return refuse(data.message);
@@ -87,7 +98,6 @@ const api: { [M in Method]: (...params: Parameters<KernelApi[M]>) => ReturnType<
       event.preventDefault();
       refuse(event.message || "its Worker failed to load");
     });
-    worker.postMessage({ channel, program, args: [path, ...args], env } satisfies ProcessInit, [program.buffer]);
     return started.promise;
   },
 
@@ -121,6 +131,12 @@ const api: { [M in Method]: (...params: Parameters<KernelApi[M]>) => ReturnType<
     settle();
   },
 };
+
+// A rejected spawn returns no Process to drain the pipes or wait for an exit.
+function discardOutput(pid: number) {
+  kernel.hostClose(pid, 1);
+  kernel.hostClose(pid, 2);
+}
 
 /** Ends a process for any reason. Safe to call twice. */
 function finish(pid: number, code: number) {
