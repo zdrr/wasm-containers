@@ -13,6 +13,8 @@ await p.stdout.text(); // "hello world\n"
 await p.exit; //          0
 ```
 
+See the [SDK examples](docs/examples.md) to merge files, run JavaScript, check a Rust exercise or save an editor draft.
+
 ## Run it
 
 You need [rustup](https://rustup.rs) and Node 22.12 or newer. `rust-toolchain.toml` makes rustup install the right compiler and WASM targets.
