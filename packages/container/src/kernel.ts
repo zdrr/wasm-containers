@@ -13,9 +13,10 @@ interface KernelExports {
   result_len(): number;
   message_ptr(): number;
   syscall(pid: number, length: number): number;
-  next_completion(): number;
+  bind_stdio(parent: number, fd: number, child: number, to: number): number;
   spawn(name: number, length: number): number;
   exit(pid: number): void;
+  snapshot(): number;
   processes(): void;
   host_read(pid: number, fd: number, max: number): number;
   host_write(pid: number, data: number, length: number): number;
@@ -79,9 +80,8 @@ export class Kernel {
     return true;
   }
 
-  /** The pid whose blocked request just finished, or 0. Follow up with `takeReply`. */
-  nextCompletion(): number {
-    return this.#exports.next_completion();
+  bindStdio(parent: number, fd: number, child: number, to: number) {
+    this.#check(this.#exports.bind_stdio(parent, fd, child, to), "binding child stdio");
   }
 
   takeReply(channel: Uint8Array): void {
@@ -96,6 +96,11 @@ export class Kernel {
 
   exit(pid: number): void {
     this.#exports.exit(pid);
+  }
+
+  snapshot() {
+    this.#check(this.#exports.snapshot(), "snapshot");
+    return this.#result();
   }
 
   processes(): { pid: number; name: string }[] {
@@ -117,7 +122,7 @@ export class Kernel {
 
   /** How many bytes were accepted; 0 while the pipe is full. */
   hostWrite(pid: number, data: Uint8Array): number {
-    return this.#withBytes([data], ([ptr], [length]) => {
+    return this.#withBytes([data.subarray(0, MESSAGE_LEN - HEADER_LEN)], ([ptr], [length]) => {
       const result = this.#exports.host_write(pid, ptr!, length!);
       return result === PENDING ? 0 : this.#check(result, `writing to stdin of process ${pid}`);
     });

@@ -9,6 +9,7 @@ pub type RawFd = u32;
 
 pub const MAX_FDS: usize = 1024;
 
+#[derive(Clone)]
 pub enum Fd {
     File {
         ino: Ino,

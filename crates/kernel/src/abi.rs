@@ -10,7 +10,7 @@
 use crate::errno::Errno;
 
 /// Bump on any incompatible change. Checked when a container boots.
-pub const ABI_VERSION: u32 = 1;
+pub const ABI_VERSION: u32 = 2;
 pub const HEADER_LEN: usize = 56;
 pub const MAX_DATA: usize = 64 * 1024;
 pub const MESSAGE_LEN: usize = HEADER_LEN + MAX_DATA;
@@ -48,6 +48,8 @@ ops! {
     FdRenumber = 14,
     FdSync = 15,
     FdAllocate = 16,
+    Pipe = 17,
+    Poll = 18,
     PathOpen = 20,
     PathCreateDirectory = 21,
     PathRemoveDirectory = 22,

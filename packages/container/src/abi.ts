@@ -2,7 +2,7 @@
  * Wire format between a process Worker and the kernel.
  * Mirrors `crates/kernel/src/abi.rs`; `cargo test` fails if the two differ.
  */
-export const ABI_VERSION = 1;
+export const ABI_VERSION = 2;
 export const HEADER_LEN = 56;
 export const MAX_DATA = 65536;
 export const MESSAGE_LEN = HEADER_LEN + MAX_DATA;
@@ -32,6 +32,8 @@ export const Op = {
   FdRenumber: 14,
   FdSync: 15,
   FdAllocate: 16,
+  Pipe: 17,
+  Poll: 18,
   PathOpen: 20,
   PathCreateDirectory: 21,
   PathRemoveDirectory: 22,
@@ -45,6 +47,9 @@ export const Op = {
 export const Errno = {
   SUCCESS: 0,
   EAGAIN: 6,
+  EBADF: 8,
+  ENOEXEC: 45,
+  ESRCH: 71,
   EEXIST: 20,
   EFAULT: 21,
   EINVAL: 28,

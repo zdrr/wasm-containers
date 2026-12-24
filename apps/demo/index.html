@@ -9,9 +9,24 @@
   <body>
     <header>
       <h1>wasm-containers</h1>
-      <p id="status" role="status">Booting…</p>
+      <p id="status" role="status">Booting...</p>
     </header>
     <nav id="examples" aria-label="Examples"></nav>
+    <details id="editor">
+      <summary>Run JavaScript or Rust</summary>
+      <div id="actions">
+        <select disabled id="language" aria-label="Program">
+          <option value="js">JavaScript &middot; QuickJS</option>
+          <option value="rust">Rust &middot; rustc</option>
+          <option value="test">Rust &middot; unit tests</option>
+          <option value="lint">Rust &middot; warnings</option>
+          <option value="cargo">Cargo &middot; serde tests</option>
+        </select>
+        <button id="run" disabled>Run</button>
+        <span id="hint"></span>
+      </div>
+      <textarea disabled id="source" aria-label="Source code" spellcheck="false" rows="6"></textarea>
+    </details>
     <main>
       <div id="log" role="log" tabindex="0" aria-label="Output"></div>
       <form id="prompt">

@@ -3,6 +3,8 @@ import { defineConfig } from "vite";
 
 // SharedArrayBuffer only exists on cross-origin isolated pages.
 const isolation = {
+  // Avoid revalidating nested Worker scripts without isolation headers in WebKit.
+  "Cache-Control": "no-store",
   "Cross-Origin-Opener-Policy": "same-origin",
   "Cross-Origin-Embedder-Policy": "require-corp",
 };

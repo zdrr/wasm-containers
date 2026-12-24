@@ -520,6 +520,34 @@ impl Vfs {
         result
     }
 
+    /// Depth-first OPFS image. Store each name once to bound size even for deep trees.
+    pub fn snapshot(&self) -> Result<Vec<u8>> {
+        let mut out = 1u32.to_le_bytes().to_vec();
+        let mut dirs = vec![self.read_dir(ROOT, 0)?];
+        while let Some(dir) = dirs.last_mut() {
+            if let Some(entry) = dir.next() {
+                out.extend((entry.name.len() as u32).to_le_bytes());
+                out.extend(entry.name.as_bytes());
+                match &self.nodes.get(&entry.ino).ok_or(Errno::NoEnt)?.kind {
+                    Kind::File(data) => {
+                        out.extend((data.len() as u32).to_le_bytes());
+                        out.extend(data);
+                    }
+                    Kind::Dir(_) => {
+                        out.extend(u32::MAX.to_le_bytes());
+                        dirs.push(self.read_dir(entry.ino, 0)?);
+                    }
+                }
+            } else {
+                dirs.pop();
+                if !dirs.is_empty() {
+                    out.extend(0u32.to_le_bytes());
+                }
+            }
+        }
+        Ok(out)
+    }
+
     pub fn read_file(&mut self, path: &str) -> Result<Vec<u8>> {
         let ino = match path.trim_start_matches('/') {
             "" => ROOT,

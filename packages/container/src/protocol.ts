@@ -7,6 +7,12 @@ export interface BootOptions {
   files?: Record<string, FileContents>;
   /** Filesystem quota in bytes. Defaults to 256 MiB. */
   fsBytes?: number;
+  /** Restore this named browser snapshot before applying files. Save with sync(). */
+  storage?: string;
+  /** Per-process linear memory limit, including all its threads. Defaults to 256 MiB. */
+  memoryBytes?: number;
+  /** Initial reservation for imported thread memory, bounded by the module and memoryBytes. */
+  sharedInitialBytes?: number;
 }
 
 export interface SpawnRequest {
@@ -23,6 +29,7 @@ export interface KernelApi {
   writeFile(path: string, contents: FileContents): void;
   readFile(path: string): Uint8Array;
   mkdir(path: string): void;
+  sync(): void;
   processes(): { pid: number; name: string }[];
   spawn(request: SpawnRequest): number;
   wait(pid: number): number;
@@ -54,12 +61,31 @@ export type FromKernel =
 
 export interface ProcessInit {
   channel: SharedArrayBuffer;
-  program: Uint8Array<ArrayBuffer>;
+  module: WebAssembly.Module;
+  memory?: WebAssembly.Memory;
+  control: SharedArrayBuffer;
+  pid: number;
+  parent: number;
+  thread?: { id: number; arg: number };
   args: string[];
   env: Record<string, string>;
 }
 
+export interface Child {
+  executable: string;
+  argv: string[];
+  env: Record<string, string>;
+  fds: { parent: number; child: number }[];
+}
+export type Control =
+  | { type: "thread"; arg: number }
+  | { type: "spawn"; child: Child }
+  | { type: "kill"; pid: number; signal: number }
+  | { type: "wait"; pid: number };
+
 export type FromProcess =
+  | Control
+  | { type: "returned" }
   | { type: "syscall" }
   | { type: "ready" }
   | { type: "refused"; message: string }

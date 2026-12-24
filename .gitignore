@@ -6,3 +6,4 @@ playwright-report/
 # Built by `npm run build:wasm`
 packages/container/wasm/
 apps/demo/public/bin/
+apps/demo/public/tools/

@@ -22,7 +22,7 @@ export interface WasiOptions {
 export type WasiImports = Record<string, (...args: never[]) => number>;
 
 /**
- * Everything a guest can call. This object is the whole boundary: a function that isn't here does
+ * Everything a guest can call. The preview 1 namespace is one part of the boundary. A function absent here does
  * not exist for the guest, so review any addition as a security change.
  *
  * Pointers arrive as signed i32, so each one goes through `>>> 0` or a checked accessor.
@@ -160,7 +160,10 @@ export function createWasi(options: WasiOptions, getMemory: () => WebAssembly.Me
     },
     random_get(ptr: number, length: number) {
       const buffer = range(ptr, length);
-      for (let i = 0; i < buffer.length; i += 65536) crypto.getRandomValues(buffer.subarray(i, i + 65536));
+      for (let i = 0; i < buffer.length; i += 65536) {
+        const part = buffer.subarray(i, i + 65536);
+        part.set(crypto.getRandomValues(new Uint8Array(part.length)));
+      }
       return 0;
     },
     sched_yield: () => 0,
@@ -268,19 +271,27 @@ export function createWasi(options: WasiOptions, getMemory: () => WebAssembly.Me
     },
     path_link: unsupported,
     path_symlink: unsupported,
-    path_readlink: unsupported,
+    path_readlink(dir: number, ptr: number, len: number) {
+      // Existing entries cannot be symbolic links in this VFS.
+      return pathCall(Op.PathFilestatGet, [dir >>> 0], ptr, len) || Errno.EINVAL;
+    },
 
-    /** Timers only, which is what `thread::sleep` needs. Waiting on descriptors is on the roadmap. */
     poll_oneoff(subscriptions: number, events: number, count: number, out: number) {
       count >>>= 0;
       if (count === 0 || count > MAX_IOVECS) return Errno.EINVAL;
       const input = view(subscriptions, count * 48);
       const output = view(events, count * 32);
       range(out, 4);
+      const fds = [];
       const timers = [];
       for (let i = 0; i < count; i++) {
         const at = i * 48;
-        if (input.getUint8(at + 8) !== EVENTTYPE_CLOCK) return Errno.ENOTSUP;
+        const type = input.getUint8(at + 8);
+        if (type !== EVENTTYPE_CLOCK) {
+          if (type > 2) return Errno.EINVAL;
+          fds.push({ type, userdata: input.getBigUint64(at, true), fd: input.getUint32(at + 16, true) });
+          continue;
+        }
         const time = now(input.getUint32(at + 16, true));
         if (time === null) return Errno.EINVAL;
         const timeout = input.getBigUint64(at + 24, true);
@@ -289,14 +300,27 @@ export function createWasi(options: WasiOptions, getMemory: () => WebAssembly.Me
         timers.push({ userdata: input.getBigUint64(at, true), due: performance.now() + Math.max(0, delay) });
       }
       const first = Math.min(...timers.map((timer) => timer.due));
-      for (let left; (left = first - performance.now()) > 0; ) Atomics.wait(sleeper, 0, 0, left);
-      const fired = timers.filter((timer) => timer.due <= performance.now());
-      fired.forEach((timer, i) => {
-        output.setBigUint64(i * 32, timer.userdata, true);
-        for (let at = 8; at < 32; at += 8) output.setBigUint64(i * 32 + at, 0n, true);
-      });
-      setU32(out, fired.length);
-      return 0;
+      for (;;) {
+        let n = 0;
+        function emit(userdata: bigint, type: number, errno: number, value: bigint) {
+          const at = n++ * 32;
+          output.setBigUint64(at, userdata, true);
+          output.setBigUint64(at + 8, BigInt(errno | (type << 16)), true);
+          output.setBigUint64(at + 16, value & 0xffffffffn, true);
+          output.setBigUint64(at + 24, value >> 32n, true);
+        }
+        for (const { type, userdata, fd } of fds) {
+          const result = channel.call(Op.Poll, [fd, type]);
+          if (result.errno || result.value) emit(userdata, type, result.errno, result.value);
+        }
+        const now = performance.now();
+        for (const timer of timers) if (timer.due <= now) emit(timer.userdata, 0, 0, 0n);
+        if (n) {
+          setU32(out, n);
+          return 0;
+        }
+        Atomics.wait(sleeper, 0, 0, Math.min(first - now, fds.length ? 5 : Infinity));
+      }
     },
 
     sock_accept: unsupported,

@@ -21,12 +21,31 @@ const FILETYPE_REGULAR: u8 = 4;
 const FDFLAG_APPEND: u64 = 1;
 
 impl Kernel {
-    pub(crate) fn dispatch(&mut self, pid: Pid, message: &[u8]) -> Outcome {
+    pub fn dispatch(&mut self, pid: Pid, message: &[u8]) -> Outcome {
         match self.run(pid, message) {
             Ok(Io::Ready(reply)) => Outcome::Done(reply),
             Ok(Io::Pending) => Outcome::Blocked,
             Err(errno) => Outcome::Done(Reply::err(errno)),
         }
+    }
+
+    /// Bind one child descriptor to a pipe or file. The host checks parentage.
+    pub fn bind_stdio(&mut self, parent: Pid, fd: u32, child: Pid, to: u32) -> Result<()> {
+        if to > 2 {
+            return Err(Errno::BadF);
+        }
+        let handle = self.process(parent)?.fd(fd.into())?.clone();
+        self.process(child)?;
+        match handle {
+            Fd::Pipe { id, end } => self.pipes.retain(id, end)?,
+            Fd::File { ino, .. } => self.vfs.retain(ino)?,
+            Fd::Dir { .. } => return Err(Errno::BadF),
+        }
+        if let Some(old) = self.process_mut(child)?.fds.insert(to, handle) {
+            self.drop_fd(old);
+        }
+        self.host_close(child, to);
+        Ok(())
     }
 
     fn process(&self, pid: Pid) -> Result<&Process> {
@@ -42,8 +61,46 @@ impl Kernel {
         let op = Op::from_u32(op).ok_or(Errno::NoSys)?;
         // Only reads and writes can wait; everything else finishes immediately.
         let reply = match op {
-            Op::FdRead => return self.fd_read(pid, args[0], clamp(args[1])),
-            Op::FdWrite => return self.fd_write(pid, args[0], data),
+            Op::Pipe => {
+                if args != [0; 6] || !data.is_empty() {
+                    return Err(Errno::Inval);
+                }
+                if self.process(pid)?.fds.len() + 2 > crate::process::MAX_FDS {
+                    return Err(Errno::MFile);
+                }
+                let id = self.pipes.create();
+                let p = self.process_mut(pid)?;
+                let r = p.insert_fd(Fd::Pipe { id, end: End::Read });
+                let w = p.insert_fd(Fd::Pipe { id, end: End::Write });
+                Reply::val(u64::from(r) | (u64::from(w) << 32))
+            }
+            Op::Poll => {
+                if !matches!(args[1], 1 | 2) {
+                    return Err(Errno::Inval);
+                }
+                let mode = if args[1] == 1 { End::Read } else { End::Write };
+                let (available, hangup) = match self.process(pid)?.fd(args[0])? {
+                    Fd::Pipe { id, end } if *end == mode => self.pipes.readiness(*id, *end)?,
+                    Fd::File { ino, offset, read: true, .. } if mode == End::Read => {
+                        let bytes = self.vfs.size(*ino)?.saturating_sub(*offset);
+                        (bytes as usize, bytes == 0)
+                    }
+                    Fd::File { write: true, .. } if mode == End::Write => (MAX_DATA, false),
+                    _ => return Err(Errno::BadF),
+                };
+                Reply::val(available as u64 | (u64::from(hangup) << 32))
+            }
+            Op::FdRead | Op::FdWrite => {
+                let io = if op == Op::FdRead {
+                    self.fd_read(pid, args[0], clamp(args[1]))?
+                } else {
+                    self.fd_write(pid, args[0], data)?
+                };
+                if args[2] == 1 && io == Io::Pending {
+                    return Err(Errno::Again);
+                }
+                return Ok(io);
+            }
             Op::FdPread => {
                 let ino = self.file(pid, args[0], End::Read)?;
                 Reply::data(self.vfs.read_at(ino, args[2], clamp(args[1]))?)

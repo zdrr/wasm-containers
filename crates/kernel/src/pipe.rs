@@ -73,6 +73,23 @@ impl Pipes {
         Ok(Io::Ready(n))
     }
 
+    pub fn retain(&mut self, id: PipeId, end: End) -> Result<()> {
+        let pipe = self.pipes.get_mut(&id).ok_or(Errno::BadF)?;
+        match end {
+            End::Read => pipe.readers += 1,
+            End::Write => pipe.writers += 1,
+        }
+        Ok(())
+    }
+
+    pub fn readiness(&self, id: PipeId, end: End) -> Result<(usize, bool)> {
+        let pipe = self.pipes.get(&id).ok_or(Errno::BadF)?;
+        Ok(match end {
+            End::Read => (pipe.buffer.len(), pipe.writers == 0),
+            End::Write => (PIPE_CAPACITY - pipe.buffer.len(), pipe.readers == 0),
+        })
+    }
+
     pub fn close(&mut self, id: PipeId, end: End) {
         let Some(pipe) = self.pipes.get_mut(&id) else { return };
         match end {

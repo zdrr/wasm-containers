@@ -110,7 +110,7 @@ test("a panic is reported and leaves the container usable", async ({ page }) => 
   });
   expect(result.crash.code).toBe(134);
   expect(result.crash.stderr).toContain("this is supposed to happen");
-  expect(result.crash.stderr).toContain("wasm trap: unreachable");
+  expect(result.crash.stderr).toMatch(/wasm trap: .*unreachable/i);
   expect(result.after.stdout).toBe("hello world\n");
 });
 
@@ -202,6 +202,78 @@ test("errors have usable codes", async ({ page }) => {
     disposed: "ECANCELED",
     after: "ECANCELED",
   });
+});
+
+test("a guest pipes hello to cat, polls the pipe and kills a child", async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const c = await harness.boot(["pipeline", "hello", "cat", "spin"]);
+    const run = await harness.run(c, "/bin/pipeline");
+    return { ...run, left: await c.processes() };
+  });
+  expect(result).toMatchObject({ stdout: "hello world\n", code: 0, left: [] });
+});
+
+test("QuickJS runs files without browser globals and can be stopped", async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const qjs = new Uint8Array(await (await fetch("/tools/qjs.wasm")).arrayBuffer());
+    const c = await harness.boot([], {
+      "/bin/qjs": qjs, "/main.js": "console.log(6 * 7, typeof fetch, typeof indexedDB, typeof postMessage)",
+    });
+    const good = await harness.run(c, "/bin/qjs", "/main.js");
+    const bad = await harness.run(c, "/bin/qjs", "-e", "throw Error('failed')");
+    const spin = await c.spawn("/bin/qjs", ["-e", "for (;;) {}"]);
+    await spin.kill();
+    return { good, bad, killed: await spin.exit };
+  });
+  expect(result.good).toEqual({ stdout: "42 undefined undefined undefined\n", stderr: "", code: 0 });
+  expect(result.bad.stderr).toContain("failed");
+  expect(result.bad.code).not.toBe(0);
+  expect(result.killed).toBe(137);
+});
+
+test("persistent storage restores a guest write after page reload", async ({ page, browserName }) => {
+  const storage = await page.evaluate(async () => {
+    const storage = crypto.randomUUID();
+    const write = new Uint8Array(await (await fetch("/bin/write.wasm")).arrayBuffer());
+    const c = await harness.Container.boot({ storage, files: { "/write": write } });
+    await c.mkdir("/empty");
+    await harness.run(c, "/write", "/tmp/file", "saved");
+    await c.sync();
+    c.dispose();
+    return storage;
+  });
+  await page.reload();
+  await page.waitForFunction(() => "harness" in globalThis);
+  const text = await page.evaluate(async storage => {
+    const c = await harness.Container.boot({ storage });
+    const text = await c.readText("/tmp/file");
+    c.dispose();
+    return text;
+  }, storage);
+  expect(text).toBe("saved\n");
+  if (browserName !== "webkit") {
+    const size = await page.evaluate(async storage => {
+      const root = await navigator.storage.getDirectory();
+      const dir = await root.getDirectoryHandle("wasm-containers");
+      return (await (await dir.getFileHandle(storage + ".v1")).getFile()).size;
+    }, storage);
+    expect(size).toBeGreaterThan(0);
+  }
+});
+
+test("the guest memory limit applies to growth and initial pages", async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    // One page, no declared maximum. Trap unless memory.grow(1) fails.
+    const code = new Uint8Array([0,97,115,109,1,0,0,0,1,4,1,96,0,0,3,2,1,0,5,3,1,0,1,
+      7,19,2,6,109,101,109,111,114,121,2,0,6,95,115,116,97,114,116,0,0,
+      10,15,1,13,0,65,1,64,0,65,127,71,4,64,0,11,11]);
+    const c = await harness.Container.boot({ memoryBytes: 65536, files: { "/a": code } });
+    const run = await harness.run(c, "/a");
+    code[22] = 2;
+    await c.writeFile("/a", code);
+    return { run, refused: await c.spawn("/a").then(() => false, e => e.code) };
+  });
+  expect(result).toMatchObject({ run: { code: 0 }, refused: "ENOEXEC" });
 });
 
 test("the kernel itself imports nothing", async () => {

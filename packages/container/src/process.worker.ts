@@ -1,4 +1,5 @@
-/** Runs one guest program. The guest only ever sees the functions in `wasi.ts`. */
+/** Runs one guest program. The guest only sees the imports in `wasi.ts` and `process-api.ts`. */
+import { processApi } from "./process-api.ts";
 import { MAX_DATA, Op } from "./abi.ts";
 import { SyscallChannel } from "./channel.ts";
 import type { FromProcess, ProcessInit } from "./protocol.ts";
@@ -10,30 +11,37 @@ const post = (message: FromProcess) => self.postMessage(message);
 
 self.onmessage = (event: MessageEvent<ProcessInit>) => void run(event.data);
 
-async function run({ channel: buffer, program, args, env }: ProcessInit) {
+async function run(init: ProcessInit) {
+  const { channel: buffer, module, args, env, thread } = init;
   const syscall: FromProcess = { type: "syscall" };
   const channel = new SyscallChannel(buffer, () => post(syscall));
 
-  let memory: WebAssembly.Memory | undefined;
+  let memory = init.memory;
   const wasi = createWasi({ channel, args, env, exit }, () => {
     if (!memory) throw new Error("the program called WASI before it finished loading");
     return memory;
   });
 
-  let module: WebAssembly.Module;
+  const imports = Object.assign(Object.create(null), {
+    [WASI]: wasi, ...processApi(init, channel, () => memory!),
+  });
+  if (memory) imports.env = Object.assign(Object.create(null), { memory });
   try {
-    module = await WebAssembly.compile(program);
-    checkImports(module, wasi);
+    checkImports(module, imports);
   } catch (error) {
     return post({ type: "refused", message: messageOf(error) });
   }
 
   // Report readiness before instantiating: that can already run guest code, and the page needs a
   // process it can kill if that code never returns.
-  post({ type: "ready" });
+  if (!thread) post({ type: "ready" });
   try {
-    const imports = Object.assign(Object.create(null), { [WASI]: wasi }) as WebAssembly.Imports;
     const { exports } = await WebAssembly.instantiate(module, imports);
+    if (thread) {
+      if (typeof exports.wasi_thread_start !== "function") throw Error("missing wasi_thread_start");
+      exports.wasi_thread_start(thread.id, thread.arg);
+      return post({ type: "returned" });
+    }
     if (!(exports.memory instanceof WebAssembly.Memory)) throw new Error("the program does not export its memory");
     if (typeof exports._start !== "function") throw new Error("the program has no _start; is it a wasm32-wasip1 binary?");
     memory = exports.memory;
@@ -48,9 +56,9 @@ async function run({ channel: buffer, program, args, env }: ProcessInit) {
 }
 
 /** Guests get exactly the WASI functions we list. Anything else is refused by name. */
-function checkImports(module: WebAssembly.Module, wasi: WasiImports) {
+function checkImports(module: WebAssembly.Module, imports: Record<string, WasiImports>) {
   const unknown = WebAssembly.Module.imports(module)
-    .filter(({ module, name, kind }) => module !== WASI || kind !== "function" || !Object.hasOwn(wasi, name))
+    .filter(({ module, name, kind }) => !Object.hasOwn(imports, module) || !Object.hasOwn(imports[module]!, name) || kind !== (module === "env" ? "memory" : "function"))
     .map(({ module, name, kind }) => `${module}.${name} (${kind})`);
   if (unknown.length > 0) throw new Error(`the program asks for things a container does not provide: ${unknown.join(", ")}`);
 }

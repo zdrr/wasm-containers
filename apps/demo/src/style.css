@@ -29,6 +29,17 @@ h1 { margin: 0; font-size: 20px; }
 
 nav { display: flex; flex-wrap: wrap; gap: 8px; }
 
+summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+#actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; }
+#hint { font-size: 13px; color: var(--dim); }
+textarea { width: 100%; padding: 10px; font: 14px/1.5 ui-monospace, monospace; max-height: 30dvh; }
+textarea, select { background: var(--panel); color: inherit; border: 1px solid var(--line); border-radius: 6px; }
+select { padding: 6px; font: inherit; }
+@media (max-height: 670px), (max-width: 650px) {
+  body { min-height: 740px; }
+  main { min-height: 180px; }
+}
+
 button {
   font: inherit;
   padding: 5px 12px;

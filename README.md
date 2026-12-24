@@ -2,7 +2,7 @@
 
 Runs WebAssembly programs in an isolated container inside a browser tab. The kernel (filesystem, processes, pipes, WASI syscalls) is Rust compiled to WASM. Each process gets its own Worker.
 
-This is the hello world stage: it runs unmodified `wasm32-wasip1` binaries. It can't compile Rust or run JavaScript yet; see [docs/ROADMAP.md](docs/ROADMAP.md).
+The demo runs JavaScript in QuickJS-NG and compiles Rust in the browser. It can run Rust unit tests, show compiler warnings and build a locked Cargo project using serde derive. See [the roadmap](docs/ROADMAP.md) for limitations.
 
 ```ts
 import { Container } from "@wasm-containers/container";
@@ -22,14 +22,21 @@ npm ci
 npm start                         # builds and serves the demo at http://localhost:4173
 ```
 
-Open [the demo](http://localhost:4173) and click **Hello world**. The terminal should print `hello world`. Stop the server with Ctrl+C.
+Open [the demo](http://localhost:4173), expand **Run JavaScript or Rust**, choose a job, edit the source and click **Run**. Use **Stop** to terminate a running process and its descendants. Stop the server with Ctrl+C.
+
+- **JavaScript** runs a file in QuickJS inside WASM. The script can use the container filesystem. Browser APIs, Node and npm packages are unavailable.
+- **Rust** compiles `/hello.rs` with rustc 1.98.1 and runs the generated WASI program. **Unit tests** uses `--test`. A failed assertion traps and returns 134 in this build. **Warnings** uses the compiler's diagnostics and omits linking.
+- **Cargo** runs `cargo test --locked --offline` on [the serde example](examples/serde). The first build can take several minutes. Cargo reports failed jobs with exit code 101.
+- **Pipe between guests** runs a guest that connects two child processes, waits for them and terminates an infinite loop.
+
+The first setup needs network access. npm installs the WASM compiler and Cargo. The build downloads a checksum-pinned QuickJS release and uses host `cargo vendor --locked` to fetch crate sources. Run `npm run vendor` after changing the example dependencies or lockfile. The first Rust job downloads about 222 MiB from the demo server. Use a desktop browser with several GiB of free memory.
 
 For development, use `npm run dev` for live reload (normally at `http://localhost:5173`). Both Vite servers send the isolation headers below. The built preview also sets a Content Security Policy.
 
 Tests:
 
 ```sh
-npx playwright install chromium   # once
+npx playwright install chromium firefox webkit  # once
 npm test                          # Rust tests, type check, then browser tests
 ```
 
@@ -42,6 +49,23 @@ rustc --target wasm32-wasip1 -O main.rs -o main.wasm
 ```
 
 Write the bytes into the container with `boot({ files })` or `writeFile`, then `spawn` the path.
+
+## Save files across reloads
+
+The default filesystem is ephemeral. Use a named snapshot and await `sync()` before disposing or reloading.
+
+```ts
+const c = await Container.boot({ storage: "my-project", memoryBytes: 128 * 1024 ** 2 });
+await c.writeFile("/src/example.js", "console.log(42)");
+await c.sync();
+c.dispose();
+
+const restored = await Container.boot({ storage: "my-project" });
+console.log(await restored.readText("/src/example.js"));
+restored.dispose();
+```
+
+Snapshots include files and directories, including changes made by guests. They use OPFS with an IndexedDB fallback where OPFS writes are unavailable. Processes, open handles and timestamps are transient. Use one writer per name. The last completed save wins.
 
 ## Hosting
 

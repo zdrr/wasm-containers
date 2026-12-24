@@ -119,23 +119,15 @@ fn put_reply(state: &mut State, reply: &Reply) -> i32 {
 /// Returns the reply's length, or `PENDING` if the guest has to keep waiting.
 #[unsafe(no_mangle)]
 pub extern "C" fn syscall(pid: u32, len: usize) -> i32 {
-    with(|state| match state.kernel.syscall(pid, &state.message[..len.min(MESSAGE_LEN)]) {
+    with(|state| match state.kernel.dispatch(pid, &state.message[..len.min(MESSAGE_LEN)]) {
         Outcome::Done(reply) => put_reply(state, &reply),
         Outcome::Blocked => PENDING,
     })
 }
 
-/// Returns the pid whose blocked request just finished, or 0. The reply's length is
-/// recoverable from its header.
 #[unsafe(no_mangle)]
-pub extern "C" fn next_completion() -> u32 {
-    with(|state| match state.kernel.next_completion() {
-        Some((pid, reply)) => {
-            put_reply(state, &reply);
-            pid
-        }
-        None => 0,
-    })
+pub extern "C" fn bind_stdio(parent: u32, fd: u32, child: u32, to: u32) -> i32 {
+    with(|state| code(state.kernel.bind_stdio(parent, fd, child, to), |()| 0))
 }
 
 /// # Safety
@@ -205,6 +197,16 @@ pub unsafe extern "C" fn fs_write(
         let path = unsafe { string(path, path_len) };
         let data = unsafe { bytes(data, data_len) };
         code(path.and_then(|path| state.kernel.vfs.write_file(path, data)), |()| 0)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn snapshot() -> i32 {
+    with(|state| {
+        code(state.kernel.vfs.snapshot(), |data| {
+            state.result = data;
+            0
+        })
     })
 }
 

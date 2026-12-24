@@ -80,6 +80,11 @@ export class Container {
     return this.#call("mkdir", path);
   }
 
+  /** Atomically save the current files and directories to the configured browser snapshot. */
+  sync(): Promise<void> {
+    return this.#call("sync");
+  }
+
   processes(): Promise<{ pid: number; name: string }[]> {
     return this.#call("processes");
   }

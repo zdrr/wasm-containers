@@ -2,11 +2,17 @@
   "name": "wasm-containers",
   "private": true,
   "type": "module",
-  "workspaces": ["packages/*", "apps/*"],
-  "engines": { "node": ">=22.12" },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=22.12"
+  },
   "scripts": {
+    "vendor": "node scripts/vendor.mjs",
     "start": "npm run build && npm run preview",
-    "build:wasm": "node scripts/build-wasm.mjs",
+    "build:wasm": "node scripts/build-wasm.mjs && node scripts/tools.mjs",
     "dev": "npm run build:wasm && npm run dev -w demo",
     "build": "npm run build:wasm && npm run build -w demo",
     "preview": "npm run preview -w demo",
@@ -15,6 +21,8 @@
     "test:browser": "npm run build && playwright test"
   },
   "devDependencies": {
+    "@ai-ecoverse/wasi-cargo": "0.99.0-6",
+    "@ai-ecoverse/wasi-rustc": "1.98.1-10",
     "@playwright/test": "1.63.0",
     "@types/node": "^22.0.0",
     "typescript": "^7.1.2",

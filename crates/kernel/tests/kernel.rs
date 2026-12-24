@@ -120,6 +120,30 @@ fn descriptors_enforce_how_they_were_opened() {
 }
 
 #[test]
+fn child_pipe_readiness_and_eof() {
+    let mut k = kernel();
+    let parent = k.spawn("parent").unwrap();
+    let child = k.spawn("child").unwrap();
+    let pair = done(&mut k, parent, Op::Pipe, &[], b"").vals[0];
+    let (read, write) = (pair & 0xffffffff, pair >> 32);
+    assert_eq!(k.bind_stdio(parent, write as u32, child, 3), Err(Errno::BadF));
+    k.bind_stdio(parent, write as u32, child, 1).unwrap();
+    done(&mut k, parent, Op::FdClose, &[write], b"");
+    assert_eq!(done(&mut k, parent, Op::Poll, &[read, 1], b""), Reply::val(0));
+    done(&mut k, child, Op::FdWrite, &[1], b"abc");
+    assert_eq!(done(&mut k, parent, Op::Poll, &[read, 1], b""), Reply::val(3));
+    k.exit(child);
+    assert_eq!(done(&mut k, parent, Op::FdRead, &[read, 9], b"").data, b"abc");
+    assert_eq!(done(&mut k, parent, Op::Poll, &[read, 1], b""), Reply::val(1 << 32));
+    k.exit(parent);
+    for pid in [child, parent] {
+        k.host_close(pid, 1);
+        k.host_close(pid, 2);
+    }
+    assert_eq!(k.open_pipes(), 0);
+}
+
+#[test]
 fn hostile_requests_get_errors() {
     let mut k = kernel();
     let pid = k.spawn("evil").unwrap();

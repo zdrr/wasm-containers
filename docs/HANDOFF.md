@@ -14,14 +14,14 @@ Unmodified `wasm32-wasip1` Rust programs run in a container with their own files
 | `../` and wild pointers go nowhere | `hostile WASI calls are refused` |
 | An infinite loop can be killed while the page stays responsive | `an infinite loop can be killed …` |
 
-All 20 Rust tests and 22 browser tests passed on Windows with Rust 1.97.1 installed through rustup and headless Chromium 153. The original 21 browser tests also passed in Chromium 159 on Linux.
+The suite now has 21 Rust tests and 29 Playwright cases per browser. The browser matrix uses Chromium, Firefox and WebKit. Test Safari on Apple hardware and phones separately.
 
-Firefox, Safari and phones remain untested.
+The demo's **Run JavaScript or Rust** panel drives the real toolchain. See [the roadmap](ROADMAP.md) for the selection and [the README](../README.md) for setup.
 
 ## How it fits together
 
 ```
-page                    kernel Worker                     process Worker (one per process)
+page                    kernel Worker                     process Worker (one per thread)
 Container, Process ───► kernel.worker.ts ◄──────────────► process.worker.ts
   index.ts   messages     └ kernel.wasm      shared         └ guest.wasm
                             (Rust)           memory            calls wasi.ts
@@ -30,20 +30,22 @@ Container, Process ───► kernel.worker.ts ◄─────────�
 1. The guest calls a WASI function in `wasi.ts`.
 2. `channel.ts` writes the request to shared memory, posts a message to the kernel Worker, and sleeps in `Atomics.wait`.
 3. The kernel Worker copies the request into `kernel.wasm` and runs it.
-4. If it finished, the reply is copied back and the guest wakes up. If it can't finish yet, the kernel returns `Blocked` and keeps the request.
+4. When a call finishes, the Worker copies the reply back and wakes the guest. For `Blocked` it keeps that thread's channel in a pending map. The WASM adapter calls `Kernel::dispatch` because threads share a pid and can block independently.
 5. After every event `settle()` retries blocked requests until nothing moves.
 
 | Path | Contents |
 | --- | --- |
-| `crates/kernel` | All kernel logic. No dependencies, no browser code, tested with `cargo test`. |
+| `crates/kernel` | Files, pipe data, descriptors and WASI syscall handling. No dependencies, no browser code, tested with `cargo test`. |
 | `crates/kernel-wasm` | Exports the kernel to JavaScript. |
-| `packages/container` | The SDK, the two Workers and the WASI functions. |
+| `packages/container` | SDK, process and thread orchestration, import checks, module cache and persistent snapshots. |
+| `apps/demo/src/jobs.ts` | Installs the compiler, Cargo, driver, sysroot and vendored files into a container. |
+| `guests/src/bin/rustc-driver.rs` | WASI equivalent of the compiler package's shell wrapper. Adds sysroot and target defaults. |
 | `guests` | Small programs used by the demo and the tests. |
 | `apps/demo` | The demo page, and `tests.html`, which the browser tests drive. |
 
 ## Rules worth keeping
 
-- **`wasi.ts` is the security boundary.** A guest can call what is in that object and nothing else. Review every addition as a security change.
+- **Review `wasi.ts`, `process-api.ts`, `modules.ts` and `process.worker.ts` together.** The guest sees only allowlisted imports and its own memory. Review every addition as a security change.
 - **Keep the import objects free of prototypes.** `WebAssembly.instantiate` reads imports with a normal property lookup. With a plain object, a guest can import `constructor` and link against JavaScript's `Function`.
 - **Never run guest JavaScript on the browser's own engine.** It would share a global scope with `fetch` and storage. JavaScript engines belong inside WASM.
 - **The kernel never blocks.** Return `Blocked` and let `settle()` retry.
@@ -58,7 +60,7 @@ Container, Process ───► kernel.worker.ts ◄─────────�
 | --- | --- | --- |
 | One kernel Worker per container | No locks, stable Rust, and containers can't affect each other | Every syscall crosses threads |
 | WASI preview 1 | It is what Rust and today's browser builds of `rustc` target | No processes, threads or sockets in the standard |
-| Files live in kernel memory | Simple and fast | Lost on reload, capped by 32-bit memory |
+| Files live in kernel memory | Simple and fast | Explicit snapshots copy the live tree, capped by 32-bit memory |
 | No wasm-bindgen | The interface is about 20 functions | Pointers are handled by hand in `kernel.ts` |
 
 Measured with `bench` in headless Chromium on a 2-core cloud machine, so treat it as rough:
@@ -69,21 +71,22 @@ Measured with `bench` in headless Chromium on a 2-core cloud machine, so treat i
 | Sequential read | about 880 MiB/s |
 | Create and write a small file | about 170 µs |
 
-Large reads are fine. Many small calls are the thing to watch once a compiler runs here.
+## Process and storage contracts
+
+- Each container caches up to 16 compiled modules by content hash and memory cap. Each spawn still reads and hashes the executable. Every process gets fresh memory. Only its threads share it.
+- `runtime_proc` exposes spawn, pipe, read, write, fd_kind, wait, kill and identity queries. Spawn accepts a UTF-8 JSON descriptor with an absolute executable, argv, env, and explicit stdio bindings. See `guests/src/bin/pipeline.rs`. Wait returns -6 until a child exits and consumes its status once. Signals 9 and 15 terminate a direct child. Signal 0 probes it. Parent exit stops descendants.
+- The WASIX subset includes `fd_pipe`, `proc_spawn3` and `proc_join`. Cargo captures output in files. Proc macros communicate over pipes. Socket calls return ENOTSUP. The kernel Worker assigns process and thread identities and uses a separate control buffer per thread.
+- `storage` opts into snapshots. Boot restores first and then applies seed files. Await `sync()` before reload. OPFS is preferred. Windows Playwright WebKit can acknowledge a write and leave a zero-byte file, so storage also supports IndexedDB. No guest receives a host storage handle.
 
 ## Known gaps
 
-- **Guest memory has no limit** below WASM's own 4 GiB. A hostile program can exhaust the tab's memory.
-- **No guest-side processes.** Only the page can spawn, and `std::process::Command` fails.
-- **No threads.** Programs built for `wasm32-wasip1-threads` are refused, because they import their memory.
-- **The working directory is always `/`.** WASI preview 1 has no such concept.
-- **`poll_oneoff` only handles timers.** Programs that wait on several descriptors get `ENOTSUP`.
-- **No links.** Symlinks and hard links return `ENOTSUP`. Path lookup relies on there being none.
-- **No network and no persistence.**
-- **Programs are compiled on every spawn.** That is fine for 100 KB and too slow for a compiler.
-- **`spawn` can't be cancelled while a program compiles.** Dispose the container instead.
-- **Output has to be read.** A process waits once about 1 MB of its output is unread, as with a normal pipe.
-- **No CI and no licence** have been set up.
+- There is no aggregate memory budget across processes. The SDK defaults to 256 MiB of linear memory per process and a 256 MiB filesystem. The demo raises these to 1 GiB and 512 MiB for LLVM, reserving 512 MiB initially for shared memories. The kernel permits 64 processes and the host permits 16 Workers per process.
+- Threaded programs need a leading shared `env.memory` import. The socket, WASIX and process APIs are subsets. Standard unpatched WASI Rust still lacks `std::process::Command`.
+- Relative path resolution starts at the root. WASIX chdir actions pass PWD to the child. Build scripts that rely on a true working directory can fail. There are no links. File descriptor bindings copy file offsets. Pipe bindings retain the same pipe.
+- `poll_oneoff` checks descriptor readiness at 5 ms intervals while sleeping in the guest Worker. The kernel Worker never sleeps.
+- A spawn in compilation can only be cancelled by disposing the container. Consume stdout and stderr concurrently because each has about 1 MiB of buffering.
+- Guests have no network. Cargo uses locked sources collected at setup. There is no browser Clippy, rustdoc or JavaScript package manager.
+- The project has no top-level licence. The demo serves separate notices for the third-party toolchain.
 
 ## Reference: the syscall format
 
@@ -98,8 +101,10 @@ It is defined in `crates/kernel/src/abi.rs` and copied in `packages/container/sr
 
 | Operation | Arguments | Data | Returns |
 | --- | --- | --- | --- |
-| `FdRead` | fd, max | | data |
-| `FdWrite` | fd | bytes | count |
+| `FdRead` | fd, max, nonblocking | | data |
+| `FdWrite` | fd, unused, nonblocking | bytes | count |
+| `Pipe` | | | read fd (low 32 bits), write fd (high 32 bits) |
+| `Poll` | fd, 1 for read or 2 for write | | available bytes (low 32 bits), hangup (bit 32) |
 | `FdPread` | fd, max, offset | | data |
 | `FdPwrite` | fd, offset | bytes | count |
 | `FdSeek` | fd, delta, whence | | offset |
