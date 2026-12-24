@@ -2,7 +2,7 @@
 
 Runs WebAssembly programs in an isolated container inside a browser tab. The kernel (filesystem, processes, pipes, WASI syscalls) is Rust compiled to WASM. Each process gets its own Worker.
 
-The demo runs JavaScript in QuickJS-NG and compiles Rust in the browser. It can run Rust unit tests, show compiler warnings and build a locked Cargo project using serde derive. See [the roadmap](docs/ROADMAP.md) for limitations.
+The demo runs JavaScript in QuickJS-NG and compiles Rust in the browser. It can run Rust unit tests, show compiler warnings and build a locked Cargo project using serde derive.
 
 ```ts
 import { Container } from "@wasm-containers/container";
@@ -76,4 +76,18 @@ Cross-Origin-Opener-Policy: same-origin
 Cross-Origin-Embedder-Policy: require-corp
 ```
 
-New to the code? Start with [docs/HANDOFF.md](docs/HANDOFF.md).
+## How it works
+
+Each container has a [kernel Worker](packages/container/src/kernel.worker.ts) that owns the [Rust kernel](crates/kernel/src/lib.rs). Each guest thread has its own [Worker](packages/container/src/process.worker.ts) and shared memory channel. When a pipe read or write blocks, only the calling thread sleeps. The kernel Worker retries pending calls as events arrive.
+
+The host identifies a process by its Worker. Keep the import objects in [wasi.ts](packages/container/src/wasi.ts) and [process-api.ts](packages/container/src/process-api.ts) free of prototype properties. Guest JavaScript runs inside QuickJS in WASM. Run `node scripts/tools.mjs --imports` to inspect the toolchain's imports.
+
+The [syscall reference](crates/kernel/src/abi.rs) describes the messages handled by [syscalls.rs](crates/kernel/src/syscalls.rs). Keep the [TypeScript definitions](packages/container/src/abi.ts) in sync and bump `ABI_VERSION` in both files for incompatible changes.
+
+## Current limits
+
+- The SDK defaults to 256 MiB of linear memory per process and a 256 MiB filesystem. There is no combined memory limit across processes. Cancelling a spawn during compilation requires disposing the container.
+- Drain stdout and stderr concurrently. Each pipe buffers about 1 MiB before writes block.
+- Relative paths start at `/`. Links and a per-process working directory are unsupported. The [pipeline example](guests/src/bin/pipeline.rs) uses guest process imports because standard WASI Rust lacks `std::process::Command`.
+- Guests have no network access. Cargo requires vendored sources. Live dependency resolution, Git dependencies, doc tests and Clippy are unavailable in the browser.
+- [CI](.github/workflows/test.yml) covers Chromium, Firefox and WebKit. Safari on Apple hardware and mobile browsers still need testing.

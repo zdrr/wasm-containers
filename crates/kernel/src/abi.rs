@@ -6,6 +6,32 @@
 //! reply: errno u32 | data_len u32 | vals 2 x u64 | (unused) | data
 //! ```
 //! Everything is little-endian and `data` starts at `HEADER_LEN` in both directions.
+//!
+//! ## Operations
+//!
+//! | Operation | Arguments | Data | Returns |
+//! | --- | --- | --- | --- |
+//! | `FdRead` | fd, max, nonblocking | | data |
+//! | `FdWrite` | fd, unused, nonblocking | bytes | count |
+//! | `Pipe` | | | read fd (low 32 bits), write fd (high 32 bits) |
+//! | `Poll` | fd, 1 for read or 2 for write | | available bytes (low 32 bits), hangup (bit 32) |
+//! | `FdPread` | fd, max, offset | | data |
+//! | `FdPwrite` | fd, offset | bytes | count |
+//! | `FdSeek` | fd, delta, whence | | offset |
+//! | `FdClose`, `FdSync` | fd | | |
+//! | `FdFdstatGet`, `FdFilestatGet` | fd | | the WASI struct |
+//! | `FdFdstatSetFlags` | fd, flags | | |
+//! | `FdFilestatSetSize` | fd, size | | |
+//! | `FdFilestatSetTimes` | fd, atime, mtime, flags | | |
+//! | `FdPrestat` | fd | | directory name |
+//! | `FdReaddir` | fd, max, cookie | | WASI entries |
+//! | `FdRenumber` | from, to | | |
+//! | `FdAllocate` | fd, offset, length | | |
+//! | `PathOpen` | directory fd, oflags, rights, fdflags | path | fd |
+//! | `PathCreateDirectory`, `PathRemoveDirectory`, `PathUnlinkFile` | directory fd | path | |
+//! | `PathRename` | from fd, to fd, length of old path | old + new path | |
+//! | `PathFilestatGet` | directory fd | path | the WASI struct |
+//! | `PathFilestatSetTimes` | directory fd, atime, mtime, flags | path | |
 
 use crate::errno::Errno;
 

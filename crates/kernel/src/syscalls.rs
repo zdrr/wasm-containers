@@ -1,5 +1,5 @@
 //! WASI preview 1 semantics on top of the filesystem, pipes and descriptor tables.
-//! The argument order of each operation is listed in `docs/HANDOFF.md`.
+//! See [the wire format](crate::abi) for the argument order of each operation.
 
 use crate::abi::{MAX_DATA, Op, Reply, Request};
 use crate::errno::{Errno, Result};
